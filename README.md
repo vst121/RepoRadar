@@ -118,18 +118,6 @@ Unauthenticated GitHub requests have a lower rate limit than authenticated reque
 - Add richer review-state data if it can be obtained without excessive per-pull-request API calls.
 - Add deployment-specific configuration for the public demo.
 
-## Deploy to Vercel
-
-Deploy the backend and frontend as separate Vercel projects from this repository:
-
-1. Import the repository as a Vercel project with **Root Directory** set to `backend`. The FastAPI entrypoint is declared as `app.main:app` in `backend/pyproject.toml`; Vercel installs the dependencies from that file.
-2. Set backend production environment variables as needed, then deploy and verify `https://<backend-domain>/health` and `https://<backend-domain>/docs`. The default CORS setting allows only localhost until you configure the production frontend origin in step 4.
-3. Import the same repository as a second Vercel project with **Root Directory** set to `frontend` and the Next.js framework preset. Set `NEXT_PUBLIC_API_BASE_URL` to the backend's public origin (for example, `https://<backend-domain>`), then deploy the frontend.
-4. Add the deployed frontend's exact origin to the backend's production `CORS_ORIGINS` value (for example, `["https://<frontend-domain>"]`) and redeploy the backend. Do not include a path or trailing slash in an origin.
-5. Open the frontend, search for a public GitHub owner such as `vercel`, and open a repository. This exercises the frontend, API, and GitHub integration together.
-
-Vercel environment variable changes apply to new deployments. Redeploy after changing `CORS_ORIGINS` or `NEXT_PUBLIC_API_BASE_URL`. Keep any `GITHUB_TOKEN` backend-only; the application works without one for public repositories.
-
 ## Support
 
 **Support contact:** vst121@gmail.com
