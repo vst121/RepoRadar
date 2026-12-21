@@ -2,6 +2,8 @@
 
 RepoRadar is a lightweight dashboard for exploring public GitHub repositories and reviewing their recent development activity. It reads live data from the official GitHub REST API; production features do not use fabricated repository data.
 
+**Live demo:** [reporadar-web.vercel.app](https://reporadar-web.vercel.app/)
+
 ## Features
 
 - Discover public repositories for a GitHub user or organization.
