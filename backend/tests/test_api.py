@@ -122,6 +122,26 @@ async def test_github_rate_limit_is_returned_with_retry_headers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_health_and_docs_routes_are_available() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail("Health and docs routes must not call GitHub.")
+
+    app, http_client = build_test_app(handler)
+    try:
+        health_response = await send_request(app, "GET", "/health")
+        docs_response = await send_request(app, "GET", "/docs")
+        openapi_response = await send_request(app, "GET", "/openapi.json")
+    finally:
+        await http_client.aclose()
+
+    assert health_response.status_code == 200
+    assert health_response.json() == {"status": "ok"}
+    assert docs_response.status_code == 200
+    assert openapi_response.status_code == 200
+    assert "/health" in openapi_response.json()["paths"]
+
+
+@pytest.mark.asyncio
 async def test_api_allows_configured_frontend_origin() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         pytest.fail("A CORS preflight must not call GitHub.")
@@ -142,6 +162,39 @@ async def test_api_allows_configured_frontend_origin() -> None:
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+@pytest.mark.asyncio
+async def test_api_allows_configured_production_frontend_origin() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail("A CORS preflight must not call GitHub.")
+
+    settings = Settings(
+        github_api_url=API_URL,
+        cors_origins=["https://reporadar.example"],
+    )
+    http_client = httpx.AsyncClient(
+        base_url=API_URL,
+        transport=httpx.MockTransport(handler),
+    )
+    github_client = GitHubClient(settings, client=http_client)
+    app = create_app(settings)
+    app.dependency_overrides[get_github_client] = lambda: github_client
+    try:
+        response = await send_request(
+            app,
+            "OPTIONS",
+            "/api/v1/owners/octo/repositories",
+            headers={
+                "Origin": "https://reporadar.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+    finally:
+        await http_client.aclose()
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://reporadar.example"
 
 
 @pytest.mark.parametrize("per_page", [0, 101])
