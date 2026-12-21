@@ -1,30 +1,62 @@
 # RepoRadar
 
-RepoRadar is a lightweight dashboard for exploring public GitHub repositories and reviewing their recent development activity. It reads live data from the official GitHub REST API; production features do not use fabricated repository data.
+RepoRadar is a dashboard for exploring public GitHub repositories and their recent development activity. It fetches live data from the official GitHub REST API; repository and activity details are not generated or seeded.
 
 **Live demo:** [reporadar-web.vercel.app](https://reporadar-web.vercel.app/)
 
-## Features
+## Using the app
 
-- Discover public repositories for a GitHub user or organization.
-- Sort by update time or name, filter by language and archived status, and page through results.
-- Review repository details, stars, forks, open issues, contributors, recent commits, releases, pull requests, and GitHub Actions runs.
-- View issue labels and assignees, pull request author and requested reviewers, and workflow status/conclusion.
-- Use clear loading, empty, error, and unavailable-data states. Some GitHub endpoints (notably Actions) may restrict unauthenticated access; unavailable sections are identified instead of represented as known data.
-- Responsive interface; no account, database, or GitHub token is required for public repositories.
+1. Open the [live demo](https://reporadar-web.vercel.app/) or start the app locally using the instructions below.
+2. Enter a GitHub username or organization name (for example, `vercel`) and select **Explore**.
+3. Browse the public repositories. Sort by last update or name, filter the loaded results by language or archived status, and use **Load more repositories** to fetch another page.
+4. Select a repository to load its activity dashboard.
 
-## Architecture
+No RepoRadar account or GitHub token is required to browse public repositories.
+
+## Application capabilities
+
+- Discover public repositories owned by a GitHub user or organization, with server-side paging and sorting.
+- Filter the repositories currently loaded in the browser by programming language and archived status.
+- Inspect repository details, including description, visibility, stars, forks, open issue count, and default branch.
+- Review recent contributors, commits, releases, open and recently closed issues, open and recently merged pull requests, and GitHub Actions runs.
+- See issue labels and assignees, pull request authors and requested reviewers, and workflow status or conclusion.
+- Get explicit loading, empty, error, and unavailable-data states. GitHub may restrict some endpoints (especially Actions); when an optional section cannot be loaded, the dashboard marks it unavailable rather than showing it as empty.
+- Use a responsive interface without an account or database. Only public repository data is supported.
+
+## Integration architecture
 
 ```text
-Browser (Next.js) --> FastAPI API --> Official GitHub REST API
+Browser
+  -> Next.js frontend (frontend/)
+  -> FastAPI backend (backend/)
+  -> Official GitHub REST API
 ```
 
-- `backend/app/api/` defines HTTP routes and dependencies.
-- `backend/app/services/` composes GitHub responses into discovery and dashboard results.
-- `backend/app/github/` owns asynchronous HTTP requests, bounded pagination, and GitHub error classification.
-- `backend/app/models.py` validates GitHub and API response data with Pydantic.
-- `frontend/src/app/` contains the Next.js App Router shell; `components/`, `lib/`, and `types/` contain UI, backend communication, and domain types.
-- The application is stateless and has no database. GitHub calls are made only by the backend, where optional server-side token configuration can be added without exposing credentials to the browser.
+1. The browser UI sends requests to the FastAPI base URL configured by `NEXT_PUBLIC_API_BASE_URL`. The frontend never calls GitHub directly.
+2. FastAPI validates the request, and the service layer chooses the appropriate GitHub REST endpoint.
+3. The GitHub client makes asynchronous HTTP requests, validates pagination links, and maps upstream responses into RepoRadar's Pydantic models.
+4. The backend returns normalized JSON to the frontend. Repository dashboard sections are fetched concurrently; optional sections that fail are identified as unavailable.
+
+The application is stateless and has no database. The backend uses `CORS_ORIGINS` to allow the frontend's origin. An optional GitHub token is read by the backend only and is never exposed in frontend code.
+
+### RepoRadar API
+
+The backend exposes these endpoints (interactive documentation is available at `/docs`):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/owners/{owner}/repositories` | List a user's or organization's public repositories. |
+| `GET` | `/api/v1/repositories/{owner}/{repository}` | Load repository details and its activity dashboard. |
+| `GET` | `/health` | Check that the backend is responding. |
+
+Example requests against a local backend:
+
+```text
+http://localhost:8000/api/v1/owners/vercel/repositories?page=1&per_page=30&sort=updated&direction=desc
+http://localhost:8000/api/v1/repositories/vercel/next.js
+```
+
+The repository-list endpoint accepts `page` (1 or greater), `per_page` (1–100; defaults to 30), `sort` (`updated` or `name`), `direction` (`asc` or `desc`), and optional `archived` (`true` or `false`). The response includes `has_next` for pagination. Open `http://localhost:8000/docs` for the interactive OpenAPI reference.
 
 ## Technology
 
@@ -101,13 +133,26 @@ docker compose up --build
 
 Open `http://localhost:3000`. The API is at `http://localhost:8000`. Configure `GITHUB_TOKEN`, `CORS_ORIGINS`, or `NEXT_PUBLIC_API_BASE_URL` in the root `.env` before building when using non-default values. The backend container runs as a non-root user.
 
-## GitHub API integration
+## GitHub REST API usage
 
-RepoRadar uses the official GitHub REST API with `Accept: application/vnd.github+json`, a declared API version, an application User-Agent, and asynchronous httpx requests. List endpoints support page sizes up to GitHub's 100-item limit; interactive discovery exposes page navigation. The client follows same-origin `Link` pagination, enforces a configurable cap for all-pages requests, and reports a cap instead of silently returning partial results.
+RepoRadar uses GitHub's public REST API v3. The backend sends `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, and `User-Agent: RepoRadar`. Requests are asynchronous and use the configured timeout.
 
-The backend classifies rate-limit, authorization, HTTP, and network failures; forwards useful rate-limit retry/reset headers; and does not include credentials in its public error responses. Optional dashboard sections can be marked unavailable when GitHub permissions or plan settings prevent access. Only public repository data is supported initially. No OAuth or GitHub App permissions are requested.
+| RepoRadar data | GitHub REST API endpoint |
+| --- | --- |
+| Owner type and profile | `GET /users/{owner}` |
+| User repositories | `GET /users/{owner}/repos` |
+| Organization repositories | `GET /orgs/{owner}/repos` |
+| Repository details | `GET /repos/{owner}/{repo}` |
+| Contributors and commits | `GET /repos/{owner}/{repo}/contributors`, `GET /repos/{owner}/{repo}/commits` |
+| Releases | `GET /repos/{owner}/{repo}/releases` |
+| Issues and pull requests | `GET /repos/{owner}/{repo}/issues`, `GET /repos/{owner}/{repo}/pulls` |
+| GitHub Actions runs | `GET /repos/{owner}/{repo}/actions/runs` |
 
-Unauthenticated GitHub requests have a lower rate limit than authenticated requests. An optional backend-only token may raise that limit. The current implementation does not cache responses; avoid aggressive polling and heed rate-limit responses.
+Repository discovery fetches one page at a time; GitHub allows up to 100 repositories per page, while the UI requests 30. The client follows GitHub's `Link` header for paginated requests and enforces `GITHUB_MAX_PAGES` when fetching all pages.
+
+Public repositories work without authentication. If needed, set `GITHUB_TOKEN` on the backend to raise GitHub's rate limit. Keep it secret: never put it in a `NEXT_PUBLIC_` variable or frontend environment. RepoRadar does not implement OAuth, GitHub App authentication, or private repository access.
+
+The backend distinguishes GitHub rate-limit, authorization, HTTP, and network errors. Rate limits are returned as `429` with applicable retry headers; other upstream failures use sanitized error responses. Individual optional dashboard sections can be marked unavailable if GitHub denies access or a request fails. The application does not currently cache responses, so avoid excessive refreshes and respect GitHub rate limits.
 
 ## Screenshots
 
@@ -118,7 +163,6 @@ Unauthenticated GitHub requests have a lower rate limit than authenticated reque
 - Add conditional requests/short-lived caching after measuring real API usage and freshness needs.
 - Consider GitHub App authentication with narrowly scoped permissions for user-specific or private-repository features.
 - Add richer review-state data if it can be obtained without excessive per-pull-request API calls.
-- Add deployment-specific configuration for the public demo.
 
 ## Support
 
