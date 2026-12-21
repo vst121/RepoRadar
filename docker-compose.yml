@@ -1,0 +1,35 @@
+name: reporadar
+
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com/}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_TIMEOUT_SECONDS: ${GITHUB_TIMEOUT_SECONDS:-10}
+      GITHUB_MAX_PAGES: ${GITHUB_MAX_PAGES:-10}
+      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000"]}'
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health').read()"
+      interval: 20s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
